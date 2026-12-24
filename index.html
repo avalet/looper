@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Looper</title>
+  <style>
+    :root {
+      --bg: #111215;
+      --chassis: #1a1c20;
+      --chassis-border: #2a2d34;
+      --btn-bg: #23262c;
+      --btn-bg-active: #1c1e24;
+      --btn-border: #353942;
+      --text: #f3f4f6;
+      --muted: #8b92a0;
+      --red: #ff3b30;
+      --green: #30d158;
+      --amber: #ff9f0a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .pedal {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: clamp(14px, 3vw, 28px);
+      gap: clamp(14px, 3vh, 28px);
+      background: radial-gradient(circle at 50% 0%, #22252b 0%, var(--bg) 70%);
+    }
+
+    /* Top LED ring display */
+    .display {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding-top: 4px;
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: clamp(110px, 22vmin, 170px);
+      height: clamp(110px, 22vmin, 170px);
+      display: grid;
+      place-items: center;
+    }
+
+    .ring-svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .ring-track {
+      fill: none;
+      stroke: #262930;
+      stroke-width: 10;
+    }
+
+    .ring-progress {
+      fill: none;
+      stroke: var(--muted);
+      stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 282.743;
+      stroke-dashoffset: 282.743;
+      transition: stroke 0.12s ease;
+    }
+
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .led {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #353942;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+      transition: background 0.1s ease, box-shadow 0.1s ease;
+    }
+
+    .state-label {
+      font-size: clamp(12px, 2.2vmin, 15px);
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .time-label {
+      font-size: clamp(11px, 1.8vmin, 13px);
+      font-variant-numeric: tabular-nums;
+      color: #6b7280;
+    }
+
+    /* State colors */
+    .pedal[data-state="recording"] .led {
+      background: var(--red);
+      box-shadow: 0 0 14px var(--red), 0 0 28px rgba(255, 59, 48, 0.5);
+    }
+    .pedal[data-state="recording"] .ring-progress {
+      stroke: var(--red);
+    }
+    .pedal[data-state="recording"] .state-label {
+      color: var(--red);
+    }
+
+    .pedal[data-state="playing"] .led {
+      background: var(--green);
+      box-shadow: 0 0 14px var(--green), 0 0 28px rgba(48, 209, 88, 0.45);
+    }
+    .pedal[data-state="playing"] .ring-progress {
+      stroke: var(--green);
+    }
+    .pedal[data-state="playing"] .state-label {
+      color: var(--green);
+    }
+
+    .pedal[data-state="overdubbing"] .led {
+      background: var(--amber);
+      box-shadow: 0 0 14px var(--amber), 0 0 28px rgba(255, 159, 10, 0.45);
+    }
+    .pedal[data-state="overdubbing"] .ring-progress {
+      stroke: var(--amber);
+    }
+    .pedal[data-state="overdubbing"] .state-label {
+      color: var(--amber);
+    }
+
+    /* Two giant stomp buttons */
+    .buttons {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(14px, 3vw, 28px);
+      min-height: 0;
+    }
+
+    @media (max-aspect-ratio: 4/5) {
+      .buttons {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1.35fr 1fr;
+      }
+    }
+
+    .stomp {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border-radius: clamp(20px, 3.5vw, 34px);
+      border: 2px solid var(--btn-border);
+      background: linear-gradient(180deg, #2a2e36 0%, var(--btn-bg) 100%);
+      box-shadow:
+        0 10px 28px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      cursor: pointer;
+      touch-action: manipulation;
+      overflow: hidden;
+      transition: transform 0.06s ease, box-shadow 0.06s ease, border-color 0.15s ease;
+    }
+
+    .stomp:active,
+    .stomp.pressed {
+      transform: translateY(3px) scale(0.988);
+      background: var(--btn-bg-active);
+      box-shadow:
+        0 3px 10px rgba(0, 0, 0, 0.55),
+        inset 0 2px 6px rgba(0, 0, 0, 0.4);
+    }
+
+    .stomp-title {
+      font-size: clamp(26px, 5.5vmin, 52px);
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    .stomp-sub {
+      font-size: clamp(12px, 2vmin, 16px);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    /* Hold progress bar at bottom of button */
+    .hold-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 6px;
+      width: 0%;
+      background: var(--red);
+      pointer-events: none;
+    }
+
+    .pedal[data-state="recording"] #btnMain {
+      border-color: rgba(255, 59, 48, 0.75);
+      box-shadow: 0 0 36px rgba(255, 59, 48, 0.22), 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .pedal[data-state="playing"] #btnMain {
+      border-color: rgba(48, 209, 88, 0.7);
+      box-shadow: 0 0 36px rgba(48, 209, 88, 0.18), 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .pedal[data-state="overdubbing"] #btnMain {
+      border-color: rgba(255, 159, 10, 0.75);
+      box-shadow: 0 0 36px rgba(255, 159, 10, 0.2), 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .error-toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 59, 48, 0.92);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      display: none;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div class="error-toast" id="errorToast"></div>
+
+  <main class="pedal" id="pedal" data-state="empty">
+    <section class="display" aria-live="polite">
+      <div class="ring-wrap">
+        <svg class="ring-svg" viewBox="0 0 100 100">
+          <circle class="ring-track" cx="50" cy="50" r="45"></circle>
+          <circle class="ring-progress" id="ringProgress" cx="50" cy="50" r="45"></circle>
+        </svg>
+        <div class="ring-center">
+          <div class="led" id="led"></div>
+          <div class="state-label" id="stateLabel">READY</div>
+          <div class="time-label" id="timeLabel">0.0s</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="buttons">
+      <button class="stomp" id="btnMain" type="button" aria-label="Record, Play, or Overdub">
+        <span class="stomp-title" id="mainTitle">REC</span>
+        <span class="stomp-sub" id="mainSub">HOLD: UNDO</span>
+        <span class="hold-bar" id="mainHoldBar"></span>
+      </button>
+
+      <button class="stomp" id="btnStop" type="button" aria-label="Stop or Hold to Clear">
+        <span class="stomp-title" id="stopTitle">STOP</span>
+        <span class="stomp-sub" id="stopSub">HOLD: CLEAR</span>
+        <span class="hold-bar" id="stopHoldBar"></span>
+      </button>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const CIRCUMFERENCE = 2 * Math.PI * 45;
+      const HOLD_MS = 750;
+
+      const pedalEl = document.getElementById('pedal');
+      const ringProgress = document.getElementById('ringProgress');
+      const stateLabel = document.getElementById('stateLabel');
+      const timeLabel = document.getElementById('timeLabel');
+      const btnMain = document.getElementById('btnMain');
+      const btnStop = document.getElementById('btnStop');
+      const mainTitle = document.getElementById('mainTitle');
+      const mainSub = document.getElementById('mainSub');
+      const stopTitle = document.getElementById('stopTitle');
+      const stopSub = document.getElementById('stopSub');
+      const mainHoldBar = document.getElementById('mainHoldBar');
+      const stopHoldBar = document.getElementById('stopHoldBar');
+      const errorToast = document.getElementById('errorToast');
+
+      // Audio state
+      let ctx = null;
+      let micStream = null;
+      let processorNode = null;
+      let isReady = false;
+
+      // Loop state: 'empty' | 'recording' | 'playing' | 'overdubbing' | 'stopped'
+      let state = 'empty';
+      let loopBuffer = null;       // Float32Array of current loop
+      let previousBuffer = null;   // Float32Array for 1-level undo/redo
+      let recordChunks = [];
+      let recordLength = 0;
+      let playhead = 0;
+      let recStartTime = 0;
+
+      function showError(msg) {
+        errorToast.textContent = msg;
+        errorToast.style.display = 'block';
+        setTimeout(() => { errorToast.style.display = 'none'; }, 4000);
+      }
+
+      function updateUI() {
+        pedalEl.dataset.state = state;
+
+        if (state === 'empty') {
+          stateLabel.textContent = 'READY';
+          timeLabel.textContent = '0.0s';
+          mainTitle.textContent = 'REC';
+          mainSub.textContent = 'TAP TO RECORD';
+          stopTitle.textContent = 'STOP';
+          stopSub.textContent = 'HOLD: CLEAR';
+          ringProgress.style.strokeDashoffset = CIRCUMFERENCE;
+        } else if (state === 'recording') {
+          stateLabel.textContent = 'REC';
+          mainTitle.textContent = 'PLAY';
+          mainSub.textContent = 'TAP TO LOOP';
+          stopTitle.textContent = 'STOP';
+          stopSub.textContent = 'HOLD: CLEAR';
+        } else if (state === 'playing') {
+          stateLabel.textContent = 'PLAY';
+          mainTitle.textContent = 'DUB';
+          mainSub.textContent = previousBuffer ? 'HOLD: UNDO' : 'TAP TO OVERDUB';
+          stopTitle.textContent = 'STOP';
+          stopSub.textContent = 'HOLD: CLEAR';
+        } else if (state === 'overdubbing') {
+          stateLabel.textContent = 'DUB';
+          mainTitle.textContent = 'PLAY';
+          mainSub.textContent = 'TAP TO FINISH DUB';
+          stopTitle.textContent = 'STOP';
+          stopSub.textContent = 'HOLD: CLEAR';
+        } else if (state === 'stopped') {
+          stateLabel.textContent = 'STOP';
+          mainTitle.textContent = 'PLAY';
+          mainSub.textContent = previousBuffer ? 'HOLD: UNDO' : 'TAP TO PLAY';
+          stopTitle.textContent = 'CLEAR';
+          stopSub.textContent = 'HOLD TO CLEAR';
+          ringProgress.style.strokeDashoffset = CIRCUMFERENCE;
+        }
+      }
+
+      // Smooth 5ms crossfade at loop boundaries to prevent clicks
+      function applySeamFade(buf, sampleRate) {
+        const fade = Math.min(Math.floor(sampleRate * 0.005), Math.floor(buf.length / 4));
+        for (let i = 0; i < fade; i++) {
+          const g = i / fade;
+          buf[i] *= g;
+          buf[buf.length - 1 - i] *= g;
+        }
+      }
+
+      function commitInitialRecording() {
+        if (recordLength === 0) {
+          state = 'empty';
+          updateUI();
+          return false;
+        }
+        const merged = new Float32Array(recordLength);
+        let offset = 0;
+        for (const chunk of recordChunks) {
+          merged.set(chunk, offset);
+          offset += chunk.length;
+        }
+        applySeamFade(merged, ctx.sampleRate);
+        loopBuffer = merged;
+        previousBuffer = null;
+        recordChunks = [];
+        recordLength = 0;
+        playhead = 0;
+        return true;
+      }
+
+      async function initAudio() {
+        if (isReady) {
+          if (ctx.state === 'suspended') await ctx.resume();
+          return true;
+        }
+
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false
+            }
+          });
+        } catch (err) {
+          showError('Microphone access is required for the looper.');
+          return false;
+        }
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        ctx = new AudioCtx({ latencyHint: 'interactive' });
+        if (ctx.state === 'suspended') await ctx.resume();
+
+        const source = ctx.createMediaStreamSource(micStream);
+
+        // Use ScriptProcessorNode for universal support (including file:// and all mobile browsers)
+        const bufferSize = 1024;
+        processorNode = ctx.createScriptProcessor(bufferSize, 1, 1);
+
+        processorNode.onaudioprocess = (e) => {
+          const input = e.inputBuffer.getChannelData(0);
+          const output = e.outputBuffer.getChannelData(0);
+
+          if (state === 'recording') {
+            const copy = new Float32Array(input.length);
+            copy.set(input);
+            recordChunks.push(copy);
+            recordLength += copy.length;
+            output.fill(0);
+          } else if (state === 'playing' && loopBuffer) {
+            const len = loopBuffer.length;
+            for (let i = 0; i < output.length; i++) {
+              output[i] = loopBuffer[playhead];
+              playhead = (playhead + 1) % len;
+            }
+          } else if (state === 'overdubbing' && loopBuffer) {
+            const len = loopBuffer.length;
+            for (let i = 0; i < output.length; i++) {
+              const mixed = loopBuffer[playhead] + input[i];
+              // Soft clip to avoid harsh digital distortion on stacked overdubs
+              loopBuffer[playhead] = Math.tanh(mixed);
+              output[i] = loopBuffer[playhead];
+              playhead = (playhead + 1) % len;
+            }
+          } else {
+            output.fill(0);
+          }
+        };
+
+        source.connect(processorNode);
+        processorNode.connect(ctx.destination);
+        isReady = true;
+        return true;
+      }
+
+      async function handleMainTap() {
+        const ok = await initAudio();
+        if (!ok) return;
+
+        if (state === 'empty') {
+          recordChunks = [];
+          recordLength = 0;
+          recStartTime = performance.now();
+          state = 'recording';
+        } else if (state === 'recording') {
+          if (commitInitialRecording()) {
+            state = 'playing';
+          }
+        } else if (state === 'playing') {
+          // Save snapshot for undo before overdubbing
+          previousBuffer = new Float32Array(loopBuffer);
+          state = 'overdubbing';
+        } else if (state === 'overdubbing') {
+          state = 'playing';
+        } else if (state === 'stopped') {
+          playhead = 0;
+          state = 'playing';
+        }
+        updateUI();
+      }
+
+      function handleMainHold() {
+        if (!previousBuffer || !loopBuffer) return;
+        const temp = loopBuffer;
+        loopBuffer = previousBuffer;
+        previousBuffer = temp;
+        if (state === 'overdubbing') state = 'playing';
+        updateUI();
+      }
+
+      function handleStopTap() {
+        if (state === 'recording') {
+          if (commitInitialRecording()) {
+            state = 'stopped';
+          }
+        } else if (state === 'playing' || state === 'overdubbing') {
+          state = 'stopped';
+          playhead = 0;
+        }
+        updateUI();
+      }
+
+      function handleClear() {
+        state = 'empty';
+        loopBuffer = null;
+        previousBuffer = null;
+        recordChunks = [];
+        recordLength = 0;
+        playhead = 0;
+        updateUI();
+      }
+
+      // Pointer handling with instant tap + visual hold-to-action
+      function bindStomp(button, holdBar, onTap, onHold, canHold) {
+        let holdTimer = null;
+        let holdRaf = null;
+        let holdTriggered = false;
+        let downTime = 0;
+
+        const resetHold = () => {
+          clearTimeout(holdTimer);
+          cancelAnimationFrame(holdRaf);
+          holdTimer = null;
+          holdBar.style.width = '0%';
+          button.classList.remove('pressed');
+        };
+
+        button.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          button.setPointerCapture(e.pointerId);
+          button.classList.add('pressed');
+          holdTriggered = false;
+          downTime = performance.now();
+
+          if (canHold()) {
+            const animateBar = () => {
+              const pct = Math.min(100, ((performance.now() - downTime) / HOLD_MS) * 100);
+              holdBar.style.width = pct + '%';
+              if (pct < 100 && holdTimer !== null) {
+                holdRaf = requestAnimationFrame(animateBar);
+              }
+            };
+            holdRaf = requestAnimationFrame(animateBar);
+
+            holdTimer = setTimeout(() => {
+              holdTriggered = true;
+              resetHold();
+              onHold();
+            }, HOLD_MS);
+          }
+        });
+
+        button.addEventListener('pointerup', (e) => {
+          e.preventDefault();
+          const wasPressed = button.classList.contains('pressed');
+          resetHold();
+          if (wasPressed && !holdTriggered) {
+            onTap();
+          }
+        });
+
+        button.addEventListener('pointercancel', resetHold);
+      }
+
+      bindStomp(
+        btnMain,
+        mainHoldBar,
+        handleMainTap,
+        handleMainHold,
+        () => Boolean(previousBuffer && (state === 'playing' || state === 'stopped'))
+      );
+
+      bindStomp(
+        btnStop,
+        stopHoldBar,
+        handleStopTap,
+        handleClear,
+        () => state !== 'empty'
+      );
+
+      // Keyboard shortcuts (Space = Main, Enter/Escape = Stop, Backspace = Clear)
+      window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          btnMain.classList.add('pressed');
+          handleMainTap();
+        } else if (e.code === 'Enter' || e.code === 'Escape') {
+          e.preventDefault();
+          btnStop.classList.add('pressed');
+          handleStopTap();
+        } else if (e.code === 'Backspace') {
+          e.preventDefault();
+          handleClear();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') btnMain.classList.remove('pressed');
+        if (e.code === 'Enter' || e.code === 'Escape') btnStop.classList.remove('pressed');
+      });
+
+      // 60fps ring animation
+      function tick() {
+        if (state === 'recording') {
+          const elapsed = (performance.now() - recStartTime) / 1000;
+          timeLabel.textContent = elapsed.toFixed(1) + 's';
+          // Pulse ring while recording initial loop
+          const pulse = 0.25 + 0.75 * ((Math.sin(elapsed * 5) + 1) / 2);
+          ringProgress.style.strokeDashoffset = CIRCUMFERENCE * (1 - pulse);
+        } else if ((state === 'playing' || state === 'overdubbing') && loopBuffer && ctx) {
+          const progress = playhead / loopBuffer.length;
+          ringProgress.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+          const totalSec = loopBuffer.length / ctx.sampleRate;
+          timeLabel.textContent = totalSec.toFixed(1) + 's';
+        }
+        requestAnimationFrame(tick);
+      }
+
+      updateUI();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
